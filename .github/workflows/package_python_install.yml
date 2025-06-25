@@ -2,38 +2,38 @@
 name: Create Portable Python Package
 
 on:
-  # 允许手动触发工作流
+  # Allow manual workflow trigger
   workflow_dispatch:
     inputs:
       python_version:
-        description: '要构建的 Python 版本 (例如 3.11.9)'
+        description: 'The Python version to build (e.g., 3.11.9)'
         required: true
         type: string
       # is_prerelease:
-      #   description: '是否标记为预发布版本?'
+      #   description: 'Mark as a pre-release?'
       #   type: boolean
       #   default: false
       # is_draft:
-      #   description: '是否创建为草稿?'
+      #   description: 'Create as a draft?'
       #   type: boolean
       #   default: false
 
-# 为工作流设置权限
+# Set permissions for the workflow
 permissions:
-  contents: write # 允许创建 Release 和上传 Assets
-  actions: read   # 允许读取 workflow run 相关信息 (如果需要用于 tag)
+  contents: write # Allows creating Releases and uploading Assets
+  actions: read   # Allows reading workflow run info (if needed for tagging)
 
 jobs:
-  # 作业：为指定的 Python 版本创建便携 Zip 包
+  # Job: Create a portable Zip package for the specified Python version
   package:
-    # 指定运行环境为最新的 Windows
+    # Specify the runner environment as the latest Windows
     runs-on: windows-latest
 
     steps:
-      # 步骤 1: 检出代码 (如果需要访问仓库中的脚本或文件)
+      # Step 1: Checkout code (if you need to access scripts or files in the repository)
       # - uses: actions/checkout@v4
 
-      # 步骤 2: 确定安装包信息 (URL, 类型, 名称)
+      # Step 2: Determine Installer Info (URL, Type, Name)
       - name: Determine Installer Info for ${{ inputs.python_version }}
         id: info
         shell: pwsh
@@ -44,22 +44,22 @@ jobs:
           $installerName = ""
           $baseVersion = $version
 
-          # 检查是否为 Python 2.7
+          # Check if it's Python 2.7
           if ($version -eq '2.7.18') {
             $installerType = "msi"
             $installerName = "python-2.7.18.amd64.msi"
             $url = "https://www.python.org/ftp/python/2.7.18/$installerName"
-          # 检查是否为预发布版本 (包含字母)
+          # Check if it's a pre-release version (contains letters)
           } elseif ($version -match '\d+\.\d+\.\d+[a-zA-Z]+\d*') {
               $installerType = "exe"
               $installerName = "python-${version}-amd64.exe"
-              # 尝试提取基础版本号 (例如 3.13.0 从 3.13.0a7) - 注意: Python 官网路径规则可能变化
+              # Try to extract the base version number (e.g., 3.13.0 from 3.13.0a7) - Note: Python website URL rules may change
               $match = [regex]::Match($version, '^(\d+\.\d+\.\d+)')
               if ($match.Success) { $baseVersion = $match.Groups[1].Value }
               else { Write-Warning "Could not extract base version from pre-release $version, using full version for URL path." }
-              # 预发布版本的 URL 通常在其基础版本目录下
+              # The URL for pre-release versions is usually under its base version directory
               $url = "https://www.python.org/ftp/python/$baseVersion/$installerName"
-          # 否则认为是标准发布版本
+          # Otherwise, assume it's a standard release version
           } else {
             $installerType = "exe"
             $installerName = "python-${version}-amd64.exe"
@@ -72,12 +72,12 @@ jobs:
           Write-Host "Installer Name: $installerName"
           Write-Host "URL: $url"
 
-          # 输出到 GitHub Actions 环境
+          # Output to the GitHub Actions environment
           echo "installer_url=$url" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
           echo "installer_name=$installerName" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
           echo "installer_type=$installerType" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
 
-      # 步骤 3: 下载 Python 安装包
+      # Step 3: Download Python Installer
       - name: Download Python Installer (${{ inputs.python_version }})
         id: download
         shell: pwsh
@@ -93,14 +93,14 @@ jobs:
             echo "installer_path=$downloadPath" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
           } catch {
             Write-Error "Failed to download installer from $url. Error: $_"
-            # 检查文件是否存在，如果部分下载则删除
+            # Check if the file exists, delete if partially downloaded
             if (Test-Path $downloadPath) { Remove-Item $downloadPath -Force }
             exit 1
           }
 
-      # 步骤 4: 尝试静默卸载已存在的 Python 版本
+      # Step 4: Attempt Silent Uninstall of Existing Python
       - name: Attempt Silent Uninstall of Existing Python (${{ inputs.python_version }})
-        # 依赖于 info 和 download 步骤
+        # Depends on the info and download steps
         if: always() && steps.info.outputs.installer_name && steps.download.outputs.installer_path
         shell: pwsh
         run: |
@@ -109,16 +109,16 @@ jobs:
           $installerSourcePath = "${{ steps.download.outputs.installer_path }}"
           $version = "${{ inputs.python_version }}"
 
-          # 定义卸载日志路径
+          # Define uninstall log paths
           $uninstallLogFile = "$env:GITHUB_WORKSPACE\uninstall_${version}.log"
           $uninstallMsiLogFile = "$env:GITHUB_WORKSPACE\uninstall_${version}_msi.log"
 
           Write-Host "Attempting silent uninstall of any existing Python $version using '$installerSourcePath'..."
 
-          # 检查下载的安装包是否存在
+          # Check if the downloaded installer exists
           if (-not (Test-Path $installerSourcePath)) {
               Write-Warning "Installer file '$installerSourcePath' not found (download might have failed). Skipping uninstall attempt."
-              # 不中止，继续执行后续步骤
+              # Don't abort, continue to the next steps
               exit 0
           }
 
@@ -128,28 +128,28 @@ jobs:
 
           try {
               if ($installerType -eq "msi") {
-                  # MSI 卸载使用 /x 开关和 MSI 文件路径
+                  # MSI uninstall uses the /x switch and the MSI file path
                   $arguments = "/x `"$installerSourcePath`" /qn /L*v `"$uninstallMsiLogFile`""
                   Write-Host "Running: msiexec.exe $arguments"
                   $process = Start-Process msiexec.exe -ArgumentList $arguments -Wait -NoNewWindow -PassThru -ErrorAction Stop
               } elseif ($installerType -eq "exe") {
-                  # EXE 卸载使用 /uninstall 开关
-                  # 注意：某些旧版本可能不支持 /log 参数进行卸载
+                  # EXE uninstall uses the /uninstall switch
+                  # Note: Some older versions might not support the /log parameter for uninstallation
                   $arguments = "/uninstall /quiet /log `"$uninstallLogFile`""
                   Write-Host "Running: $installerSourcePath $arguments"
                   $process = Start-Process -FilePath $installerSourcePath -ArgumentList $arguments -Wait -NoNewWindow -PassThru -ErrorAction Stop
               } else {
                   Write-Warning "Unknown installer type '$installerType'. Skipping uninstall attempt."
-                  # 不中止，继续执行后续步骤
+                  # Don't abort, continue to the next steps
                   exit 0
               }
               $exitCode = $process.ExitCode
 
-              # 检查退出码
-              # 0: 成功
-              # 1605: ERROR_UNKNOWN_PRODUCT (MSI - 表示未安装，这是可接受的)
-              # 3010: ERROR_SUCCESS_REBOOT_REQUIRED (成功但需要重启，可接受)
-              # 其他: 警告
+              # Check the exit code
+              # 0: Success
+              # 1605: ERROR_UNKNOWN_PRODUCT (MSI - indicates not installed, which is acceptable)
+              # 3010: ERROR_SUCCESS_REBOOT_REQUIRED (success but reboot needed, acceptable)
+              # Other: Warning
               if ($exitCode -eq 0) {
                   Write-Host "Silent uninstall command completed successfully (ExitCode: 0)."
               } elseif ($exitCode -eq 1605) {
@@ -158,7 +158,7 @@ jobs:
                   Write-Host "Silent uninstall completed successfully, but may require a reboot (ExitCode: 3010). Continuing..."
               } else {
                   Write-Warning "Silent uninstall command finished with unexpected ExitCode: $exitCode. Attempting to proceed with installation anyway."
-                  # 尝试显示卸载日志（如果存在）
+                  # Try to display the uninstall log (if it exists)
                   if ($installerType -eq "exe" -and (Test-Path $uninstallLogFile)) {
                       Write-Host "--- Uninstall Log ($uninstallLogFile) ---"
                       Get-Content $uninstallLogFile -ErrorAction SilentlyContinue
@@ -171,21 +171,21 @@ jobs:
               }
 
           } catch {
-              # 捕获启动或等待进程时的错误
+              # Catch errors when starting or waiting for the process
               Write-Warning "Failed to execute or wait for the uninstall process: $_. Attempting to proceed with installation anyway."
           }
 
           Write-Host "Uninstall attempt finished. Proceeding to installation."
-          # 不在此处中止工作流 (exit 0 隐式执行)
+          # Do not abort the workflow here (exit 0 is implicit)
 
-      # 步骤 5: 安装 Python (包含 RDP 回退和用户创建逻辑)
+      # Step 5: Install Python (with RDP Fallback and user creation logic)
       - name: Install Python (${{ inputs.python_version }}) with RDP Fallback
         id: install
-        # 依赖于 info 和 download 步骤
+        # Depends on the info and download steps
         if: always() && steps.info.outputs.installer_name && steps.download.outputs.installer_path
         shell: pwsh
         env:
-          # 从 Secrets 传入 ngrok Authtoken 和 RDP 密码
+          # Pass ngrok Authtoken and RDP password from Secrets
           NGROK_AUTH_TOKEN: ${{ secrets.NGROK_AUTH_TOKEN }}
           RDP_PASSWORD: ${{ secrets.RDP_PASSWORD }}
         run: |
@@ -198,7 +198,7 @@ jobs:
           $ngrokProcess = $null
           $rdpUser = "runneradmin"
 
-          # --- 定义安装路径 ---
+          # --- Define Installation Path ---
           $ToolcacheRoot = $env:RUNNER_TOOL_CACHE
           if ([string]::IsNullOrEmpty($ToolcacheRoot)) { Write-Error "RUNNER_TOOL_CACHE not set."; exit 1 }
           $PythonToolcachePath = Join-Path -Path $ToolcacheRoot -ChildPath "Python"
@@ -206,12 +206,12 @@ jobs:
           $PythonArchPath = Join-Path -Path $PythonVersionPath -ChildPath $Architecture
           $PythonExePath = Join-Path -Path $PythonArchPath -ChildPath "python.exe"
 
-          # --- 定义安装日志文件路径 ---
+          # --- Define Installation Log File Paths ---
           $installLogFile = "$env:GITHUB_WORKSPACE\install_${version}.log"
           $installMsiLogFile = "$env:GITHUB_WORKSPACE\install_${version}_msi.log"
 
-          # --- 清理和创建目标目录 ---
-          # 注意：卸载步骤尝试清理系统安装，这里清理的是 Runner Tool Cache 中的目标目录
+          # --- Clean and Create Target Directory ---
+          # Note: The uninstall step attempts to clean the system installation, this step cleans the target directory in the Runner Tool Cache
           if (Test-Path $PythonArchPath) {
               Write-Host "Removing existing target directory in ToolCache: $PythonArchPath"
               Remove-Item -Path $PythonArchPath -Recurse -Force -ErrorAction SilentlyContinue
@@ -219,13 +219,13 @@ jobs:
           Write-Host "Ensuring target directory exists: $PythonArchPath"
           New-Item -ItemType Directory -Path $PythonArchPath -Force | Out-Null
 
-          # --- 检查安装包源文件 ---
+          # --- Check Installer Source File ---
           if (-not (Test-Path $installerSourcePath)) {
               Write-Error "Installer source file '$installerSourcePath' not found for installation. Download might have failed earlier."
               exit 1
           }
 
-          # --- 尝试静默安装 ---
+          # --- Attempt Silent Installation ---
           Write-Host "Attempting silent installation of Python $version to $PythonArchPath..."
           $arguments = ""
           $process = $null
@@ -233,12 +233,12 @@ jobs:
 
           try {
               if ($installerType -eq "msi") {
-                  # MSI 安装使用 /i 开关
+                  # MSI installation uses the /i switch
                   $arguments = "/i `"$installerSourcePath`" /qn TARGETDIR=`"$PythonArchPath`" ALLUSERS=1 /L*v `"$installMsiLogFile`""
                   Write-Host "Running: msiexec.exe $arguments"
                   $process = Start-Process msiexec.exe -ArgumentList $arguments -Wait -NoNewWindow -PassThru -ErrorAction Stop
               } elseif ($installerType -eq "exe") {
-                  # EXE 安装指定目标目录等参数
+                  # EXE installation specifies target directory and other parameters
                   $arguments = "DefaultAllUsersTargetDir=`"$PythonArchPath`" InstallAllUsers=1 /quiet /log `"$installLogFile`""
                   Write-Host "Running: $installerSourcePath $arguments"
                   $process = Start-Process -FilePath $installerSourcePath -ArgumentList $arguments -Wait -NoNewWindow -PassThru -ErrorAction Stop
@@ -251,11 +251,11 @@ jobs:
               $exitCode = -2
           }
 
-          # --- 安装后验证 ---
+          # --- Post-Installation Verification ---
           $installationVerified = Test-Path $PythonExePath
           Write-Host "Checking for python.exe at $PythonExePath... Found: $installationVerified"
 
-          # --- RDP 回退逻辑 ---
+          # --- RDP Fallback Logic ---
           if (($exitCode -ne 0 -and $exitCode -ne 3010) -or (-not $installationVerified)) {
               if ($exitCode -ne 3010) {
                 Write-Warning "Silent installation failed (ExitCode: $exitCode) or python.exe not found. Attempting RDP fallback."
@@ -275,7 +275,7 @@ jobs:
               # Only proceed with RDP if *really* needed (failed or needs reboot *and* python.exe is missing)
               if (($exitCode -ne 0 -and $exitCode -ne 3010) -or ($exitCode -eq 3010 -and -not $installationVerified)) {
 
-                  # 输出安装日志 (如果存在且安装失败)
+                  # Display installation logs (if available and installation failed)
                   if ($exitCode -ne 0 -and $exitCode -ne 3010) {
                       Write-Host "Displaying installation logs (if available)..."
                       if ($installerType -eq "exe" -and (Test-Path $installLogFile)) {
@@ -289,7 +289,7 @@ jobs:
                       } else { Write-Warning "Installer log file not found or not applicable for this failure." }
                   }
 
-                  # 检查 NGROK_AUTH_TOKEN 和 RDP_PASSWORD 是否设置
+                  # Check if NGROK_AUTH_TOKEN and RDP_PASSWORD are set
                   if ([string]::IsNullOrEmpty($env:NGROK_AUTH_TOKEN)) {
                       Write-Error "NGROK_AUTH_TOKEN secret is not set. Cannot start RDP session."
                       exit 1
@@ -299,7 +299,7 @@ jobs:
                       exit 1
                   }
 
-                  # --- 创建 RDP 用户并设置密码 ---
+                  # --- Create RDP User and Set Password ---
                   Write-Host "Creating RDP user '$rdpUser'..."
                   try {
                       Write-Host "Setting password for user '$rdpUser'..."
@@ -376,7 +376,7 @@ jobs:
                   else { Write-Host "Verification successful after RDP intervention."; }
               } # End of RDP fallback block
 
-          # --- 如果初始安装或 RDP 后验证成功 ---
+          # --- If initial installation or RDP intervention was successful ---
           } else {
               if ($exitCode -eq 3010) {
                  Write-Host "Initial installation completed successfully but requires reboot (ExitCode: 3010). python.exe found at '$PythonExePath'."
@@ -386,7 +386,7 @@ jobs:
           }
 
           # --- Pip Installation/Upgrade ---
-          # 确保在此处安装 Pip，无论初始安装成功还是 RDP 后成功
+          # Ensure pip is installed here, whether the initial install or RDP succeeded
           Write-Host "Ensuring pip is installed/upgraded..."
           if (Test-Path $PythonExePath) {
               # 1. Run ensurepip first
@@ -425,10 +425,10 @@ jobs:
               exit 1
           }
 
-          # 输出安装目录路径，供后续打包步骤使用
+          # Output the installation directory path for the subsequent packaging step
           echo "install_dir=$PythonArchPath" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
 
-      # 步骤 6: 打包已安装的 Python 目录
+      # Step 6: Package the Installed Python Directory
       - name: Package Installed Python (${{ inputs.python_version }})
         id: package
         if: success() && steps.install.outputs.install_dir
@@ -454,7 +454,7 @@ jobs:
           echo "zip_name=$zipFileName" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
           echo "zip_path=$destinationPath" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
 
-      # 步骤 7: 创建 Release 并上传 Asset (为当前版本)
+      # Step 7: Create Release and Upload Asset (for the current version)
       - name: Create Release and Upload Asset for ${{ inputs.python_version }}
         uses: softprops/action-gh-release@v2
         if: success() && steps.package.outputs.zip_path
@@ -469,7 +469,7 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
-      # 步骤 8: 清理安装（删除 ToolCache、安装包、日志）
+      # Step 8: Clean up Installation (remove ToolCache, installer, logs)
       - name: Clean up Installation (${{ inputs.python_version }})
         if: always()
         shell: pwsh
