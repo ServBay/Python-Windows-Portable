@@ -9,6 +9,12 @@ on:
         description: 'The Python version to build (e.g., 3.11.9)'
         required: true
         type: string
+      arch:
+        description: 'Target architecture (x64 or arm64; Python 3.11+ required for arm64)'
+        required: false
+        type: choice
+        options: [x64, arm64]
+        default: x64
       # is_prerelease:
       #   description: 'Mark as a pre-release?'
       #   type: boolean
@@ -26,8 +32,7 @@ permissions:
 jobs:
   # Job: Create a portable Zip package for the specified Python version
   package:
-    # Specify the runner environment as the latest Windows
-    runs-on: windows-latest
+    runs-on: ${{ inputs.arch == 'arm64' && 'windows-11-arm' || 'windows-latest' }}
 
     steps:
       # Step 1: Checkout code (if you need to access scripts or files in the repository)
@@ -39,6 +44,8 @@ jobs:
         shell: pwsh
         run: |
           $version = "${{ inputs.python_version }}"
+          $arch = "${{ inputs.arch || 'x64' }}"
+          $installerArch = if ($arch -eq 'arm64') { 'arm64' } else { 'amd64' }
           $url = ""
           $installerType = ""
           $installerName = ""
@@ -46,13 +53,14 @@ jobs:
 
           # Check if it's Python 2.7
           if ($version -eq '2.7.18') {
+            if ($arch -eq 'arm64') { Write-Error "Python 2.7 does not have an official Windows ARM64 installer."; exit 1 }
             $installerType = "msi"
             $installerName = "python-2.7.18.amd64.msi"
             $url = "https://www.python.org/ftp/python/2.7.18/$installerName"
           # Check if it's a pre-release version (contains letters)
           } elseif ($version -match '\d+\.\d+\.\d+[a-zA-Z]+\d*') {
               $installerType = "exe"
-              $installerName = "python-${version}-amd64.exe"
+              $installerName = "python-${version}-${installerArch}.exe"
               # Try to extract the base version number (e.g., 3.13.0 from 3.13.0a7) - Note: Python website URL rules may change
               $match = [regex]::Match($version, '^(\d+\.\d+\.\d+)')
               if ($match.Success) { $baseVersion = $match.Groups[1].Value }
@@ -62,7 +70,7 @@ jobs:
           # Otherwise, assume it's a standard release version
           } else {
             $installerType = "exe"
-            $installerName = "python-${version}-amd64.exe"
+            $installerName = "python-${version}-${installerArch}.exe"
             $url = "https://www.python.org/ftp/python/$version/$installerName"
           }
 
@@ -193,7 +201,7 @@ jobs:
           $installerName = "${{ steps.info.outputs.installer_name }}"
           $installerType = "${{ steps.info.outputs.installer_type }}"
           $installerSourcePath = "${{ steps.download.outputs.installer_path }}"
-          $Architecture = "x64"
+          $Architecture = "${{ inputs.arch || 'x64' }}"
           $ngrokLogFile = "$env:GITHUB_WORKSPACE\ngrok.log"
           $ngrokProcess = $null
           $rdpUser = "runneradmin"
@@ -435,7 +443,8 @@ jobs:
         shell: pwsh
         run: |
           $installDir = "${{ steps.install.outputs.install_dir }}"
-          $zipFileName = "python-${{ inputs.python_version }}-win-x64.zip"
+          $arch = "${{ inputs.arch || 'x64' }}"
+          $zipFileName = "python-${{ inputs.python_version }}-win-${arch}.zip"
           $destinationPath = Join-Path -Path $env:GITHUB_WORKSPACE -ChildPath $zipFileName
 
           if (-not (Test-Path $installDir)) { Write-Error "Installation directory not found at '$installDir'. Cannot package."; exit 1 }
@@ -477,10 +486,10 @@ jobs:
         uses: softprops/action-gh-release@v2
         if: success() && steps.package.outputs.zip_path
         with:
-          tag_name: python-${{ inputs.python_version }}-win-x64
-          name: Portable Python ${{ inputs.python_version }} for Windows x64
+          tag_name: python-${{ inputs.python_version }}-win-${{ inputs.arch || 'x64' }}
+          name: Portable Python ${{ inputs.python_version }} for Windows ${{ inputs.arch || 'x64' }}
           body: |
-            Python ${{ inputs.python_version }} for Windows x64 Portable (ServBay).
+            Python ${{ inputs.python_version }} for Windows ${{ inputs.arch || 'x64' }} Portable (ServBay).
           draft: false # ${{ inputs.is_draft || false }}
           prerelease: ${{ contains(inputs.python_version, 'a') || contains(inputs.python_version, 'b') || contains(inputs.python_version, 'rc') }}
           files: ${{ steps.package.outputs.zip_path }}
